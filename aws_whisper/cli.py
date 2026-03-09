@@ -15,8 +15,21 @@ from .aws_query import execute
 from .utils import mask_secret, format_error
 
 
+class WhisperParser(argparse.ArgumentParser):
+    def print_help(self):
+        try:
+            cfg = AppConfig.load()
+            if cfg.show_motd:
+                print(build_motd(cfg))
+        except Exception:
+            pass
+        super().print_help()
+
+
 def cmd_configure(args: argparse.Namespace) -> int:
     cfg = AppConfig.load()
+    if cfg.show_motd and not getattr(args, "no_motd", False):
+        print(build_motd(cfg))
 
     print("Configure AWS (ReadOnlyAccess recommended). Press Enter to skip a field.")
     region = input(f"Default region [{cfg.aws.region or infer_default_region() or 'us-east-1'}]: ").strip() or cfg.aws.region or infer_default_region() or "us-east-1"
@@ -92,10 +105,11 @@ def cmd_ask(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="aws-whisper", description="Natural language AWS inquiry interpreter")
+    p = WhisperParser(prog="aws-whisper", description="Natural language AWS inquiry interpreter")
     sub = p.add_subparsers(dest="cmd")
 
     c1 = sub.add_parser("configure", help="Set up AWS and LLM configuration")
+    c1.add_argument("--no-motd", action="store_true", help="Hide MOTD banner for this run")
     c1.set_defaults(func=cmd_configure)
 
     c2 = sub.add_parser("ask", help="Ask a natural language question about AWS")
