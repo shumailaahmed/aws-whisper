@@ -28,6 +28,7 @@ class LLMConfig:
 class AppConfig:
     aws: AWSConfig = field(default_factory=AWSConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
+    show_motd: bool = True
 
     @staticmethod
     def load() -> "AppConfig":
@@ -38,6 +39,7 @@ class AppConfig:
         return AppConfig(
             aws=AWSConfig(**aws_raw) if isinstance(aws_raw, dict) else AWSConfig(),
             llm=LLMConfig(**llm_raw) if isinstance(llm_raw, dict) else LLMConfig(),
+            show_motd=bool(raw.get("show_motd", True)),
         )
 
     def save(self) -> None:
@@ -47,6 +49,7 @@ class AppConfig:
             {
                 "aws": asdict(self.aws),
                 "llm": asdict(self.llm),
+                "show_motd": self.show_motd,
             },
         )
 

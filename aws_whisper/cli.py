@@ -3,6 +3,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import datetime
+import platform
+import sys as _sys
+import shutil
 from typing import Any, Dict
 
 from .config import AppConfig, infer_default_region
@@ -58,6 +62,8 @@ def cmd_ask(args: argparse.Namespace) -> int:
             print("Question cannot be empty.")
             return 2
         cfg = AppConfig.load()
+        if cfg.show_motd and not getattr(args, "no_motd", False):
+            print(build_motd(cfg))
         llm = LLMProvider(cfg.llm.provider, cfg.llm.api_key, cfg.llm.base_url, cfg.llm.model)
         query = llm.generate(question)
         result = {"summary": "Dry run: no AWS executed", "details": [], "raw": {}} if args.dry_run else execute(query, cfg.to_dict().get("aws", {}))
@@ -96,11 +102,13 @@ def build_parser() -> argparse.ArgumentParser:
     c2.add_argument("question", nargs="?", help="Question text; if omitted, read from stdin")
     c2.add_argument("--json", action="store_true", help="Emit structured JSON output")
     c2.add_argument("--dry-run", action="store_true", help="Parse with LLM but skip AWS calls")
+    c2.add_argument("--no-motd", action="store_true", help="Hide MOTD banner for this run")
     c2.set_defaults(func=cmd_ask)
 
     c3 = sub.add_parser("guide", help="Generate AWS CLI commands from natural language")
     c3.add_argument("question", nargs="?", help="Request for commands; if omitted, read from stdin")
     c3.add_argument("--json", action="store_true", help="Emit JSON list of commands")
+    c3.add_argument("--no-motd", action="store_true", help="Hide MOTD banner for this run")
     c3.set_defaults(func=cmd_guide)
 
     return p
@@ -134,6 +142,8 @@ def cmd_guide(args: argparse.Namespace) -> int:
             print("Request cannot be empty.")
             return 2
         cfg = AppConfig.load()
+        if cfg.show_motd and not getattr(args, "no_motd", False):
+            print(build_motd(cfg))
         llm = LLMProvider(cfg.llm.provider, cfg.llm.api_key, cfg.llm.base_url, cfg.llm.model)
         out = llm.generate_cli_commands(question)
         cmds = out.get("commands") or []
@@ -155,6 +165,50 @@ def cmd_guide(args: argparse.Namespace) -> int:
             return 1
         print(f"Error: {format_error(e)}")
         return 1
+
+
+def build_motd(cfg: AppConfig) -> str:
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    osname = platform.system()
+    region = cfg.aws.region or "default"
+    profile = cfg.aws.profile or "default"
+    provider = cfg.llm.provider or "dummy"
+    width = shutil.get_terminal_size((80, 20)).columns
+    def _supports_color():
+        if not _sys.stdout.isatty():
+            return False
+        if platform.system() == "Windows":
+            try:
+                import colorama
+                colorama.just_fix_windows_console()
+                return True
+            except Exception:
+                return False
+        if "NO_COLOR" in os.environ:
+            return False
+        return True
+    def _c(s, code):
+        return (f"\033[{code}m{s}\033[0m" if _supports_color() else s)
+    title = "aws-whisper"
+    cloud_top = "      .--.      .--.      .--."
+    cloud_mid = "   .-(    ). .-(    ). .-(    )."
+    cloud_bot = "  (___.__)__) (___..__) (__.____)"
+    line_title = _c(title.center(len(cloud_mid)), "1;36")
+    info1 = _c(f"Time: {now} | OS: {osname}", "2;37")
+    info2 = _c(f"AWS: profile={profile}, region={region}", "2;37")
+    info3 = _c(f"LLM: provider={provider}", "2;37")
+    tip = _c("Tip: use --json for structured output; --dry-run to skip AWS", "33")
+    art = [
+        _c(cloud_top.center(width), "36"),
+        _c(cloud_mid.center(width), "36"),
+        _c(cloud_bot.center(width), "36"),
+        line_title.center(width),
+        info1.center(width),
+        info2.center(width),
+        info3.center(width),
+        tip.center(width),
+    ]
+    return "\n".join(art)
 
 
 if __name__ == "__main__":
